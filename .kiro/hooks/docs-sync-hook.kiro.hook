@@ -1,0 +1,39 @@
+{
+  "enabled": true,
+  "name": "Documentation Sync",
+  "description": "Monitors all TypeScript source files, React components, API routes, database schemas, and configuration files for changes and triggers documentation updates in README.md and /docs folder",
+  "version": "1",
+  "when": {
+    "type": "userTriggered",
+    "patterns": [
+      "app/**/*.tsx",
+      "app/**/*.ts",
+      "components/**/*.tsx",
+      "lib/**/*.ts",
+      "hooks/**/*.ts",
+      "types/**/*.ts",
+      "contexts/**/*.tsx",
+      "src/**/*.tsx",
+      "src/**/*.ts",
+      "utils/**/*.ts",
+      "prisma/schema.prisma",
+      "middleware.ts",
+      "next.config.js",
+      "package.json",
+      "tailwind.config.js",
+      "tsconfig.json",
+      "scripts/**/*.js",
+      "jest.config.js",
+      "jest.setup.js",
+      "jest.setup.ts",
+      "postcss.config.js",
+      "vercel.json",
+      "Dockerfile",
+      "docker-compose.yml"
+    ]
+  },
+  "then": {
+    "type": "askAgent",
+    "prompt": "Source code has been modified in this TypeScript/Next.js project. Please analyze the changes and update the documentation accordingly. Focus on:\n\n1. Update README.md if core functionality, setup instructions, or project overview needs changes\n2. Update relevant files in the /docs folder based on what was modified:\n   - Architecture docs for structural changes\n   - Setup docs for configuration changes  \n   - Status docs for feature completions\n3. Ensure documentation reflects current implementation\n4. Keep technical accuracy and consistency with the codebase\n5. Update any outdated examples or instructions\n\nThe project is CloneGPT - an AI-powered platform for analyzing and cloning applications with full-stack code generation and deployment automation."
+  }
+}

@@ -1,0 +1,418 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+// Note: Using String types instead of enums for SQLite compatibility
+// ProjectStatus: CREATED, ANALYZING, ANALYZED, GENERATING_CODE, CODE_GENERATED, DEPLOYING, DEPLOYED, FAILED, CANCELLED
+// DeploymentStatus: PENDING, BUILDING, READY, ERROR, CANCELLED
+// SubscriptionStatus: ACTIVE, CANCELLED, PAST_DUE, UNPAID, INCOMPLETE, INCOMPLETE_EXPIRED, TRIALING, PAUSED
+// IntegrationProvider: OPENAI, STRIPE, GITHUB, VERCEL, RESEND, SENDGRID, SENTRY, DATADOG, VERCEL_ANALYTICS, GOOGLE_ANALYTICS, POSTHOG
+// ApiKeyStatus: ACTIVE, REVOKED, EXPIRED
+
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  password      String?   // For credentials auth
+  image         String?
+  emailVerified DateTime?
+  role          String    @default("user") // user, admin, moderator
+  banned        Boolean   @default(false)
+  
+  // Integration tokens
+  stripeCustomerId String?  @unique
+  githubToken      String?
+  githubUsername   String?
+  vercelToken      String?
+  
+  // User preferences
+  preferences      String?    // User settings and preferences (JSON string)
+  timezone         String?  @default("UTC")
+  language         String?  @default("en")
+  
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+
+  accounts      Account[]
+  sessions      Session[]
+  analyses      Analysis[]
+  projects      Project[]
+  subscriptions Subscription[]
+  feedback      Feedback[]
+  auditLogs     AuditLog[]
+  apiKeys       ApiKey[]
+
+  @@index([email])
+  @@index([stripeCustomerId])
+  @@map("users")
+}
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String?
+  access_token      String?
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String?
+  session_state     String?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+  @@map("accounts")
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@map("sessions")
+}
+
+model Project {
+  id           String        @id @default(cuid())
+  name         String
+  description  String?
+  
+  // Analysis data
+  analysis     String?         // Complete analysis results (JSON string)
+  
+  // Generated code
+  code         String?         // Generated code structure (JSON string)
+  
+  // Integration data
+  githubRepo   String?       // GitHub repository URL
+  githubRepoId String?       // GitHub repository ID
+  vercelUrl    String?       // Deployed application URL
+  vercelProjectId String?    // Vercel project ID
+  
+  // Project status
+  status       String @default("CREATED")
+  
+  // Relationships
+  userId       String
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deployments  Deployment[]
+  
+  createdAt    DateTime      @default(now())
+  updatedAt    DateTime      @updatedAt
+
+  @@index([userId])
+  @@index([status])
+  @@index([githubRepo])
+  @@map("projects")
+}
+
+model Analysis {
+  id          String   @id @default(cuid())
+  userId      String?
+  url         String
+  title       String?
+  score       Float
+  marketScore Float?
+  technicalScore Float?
+  businessScore Float?
+  category    String
+  painPoints  String? // JSON array of pain points
+  opportunities String? // JSON array of opportunities
+  recommendations String? // JSON array of recommendations
+  cloneStrategy String
+  marketSize  String?
+  complexity  Int
+  timeToMarket String?
+  financialProjections String?
+  techStack   String?
+  codeGenerated Boolean @default(false)
+  status      String   @default("completed")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  user User? @relation(fields: [userId], references: [id])
+  codeGenerations CodeGeneration[]
+
+  @@index([userId])
+  @@index([score])
+  @@index([category])
+  @@map("analyses")
+}
+
+model CodeGeneration {
+  id         String   @id @default(cuid())
+  analysisId String
+  files      String
+  status     String   @default("completed")
+  createdAt  DateTime @default(now())
+
+  analysis Analysis @relation(fields: [analysisId], references: [id], onDelete: Cascade)
+
+  @@map("code_generations")
+}
+
+model Subscription {
+  id                   String             @id @default(cuid())
+  userId               String             @unique
+  plan                 String             @default("explorer")
+  stripeSubscriptionId String?            @unique
+  stripeCustomerId     String?            @unique
+  stripePriceId        String?
+  quantity             Int?
+  status               String @default("ACTIVE")
+  price                Float
+  currentPeriodStart   DateTime
+  currentPeriodEnd     DateTime
+  created              DateTime           @default(now())
+  createdAt            DateTime           @default(now())
+  endedAt              DateTime?
+  cancelAt             DateTime?
+  canceledAt           DateTime?
+  cancelAtPeriodEnd    Boolean            @default(false)
+  trialStart           DateTime?
+  trialEnd             DateTime?
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([status])
+  @@index([stripeSubscriptionId])
+  @@map("subscriptions")
+}
+
+model Deployment {
+  id           String           @id @default(cuid())
+  projectId    String
+  
+  // Deployment identifiers
+  vercelId     String?          // Vercel deployment ID
+  githubCommit String?          // GitHub commit SHA
+  
+  // Deployment info
+  url          String?          // Deployment URL
+  status       String @default("PENDING")
+  logs         String? // Build/deployment logs
+  
+  // Deployment metadata
+  framework    String?          // Framework used (Next.js, React, etc.)
+  buildCommand String?          // Build command used
+  environment  String?            // Environment variables used (JSON string)
+  
+  // Timing
+  startedAt    DateTime?        // When deployment started
+  completedAt  DateTime?        // When deployment completed
+  
+  project      Project          @relation(fields: [projectId], references: [id], onDelete: Cascade)
+  
+  createdAt    DateTime         @default(now())
+  updatedAt    DateTime         @updatedAt
+
+  @@index([projectId])
+  @@index([status])
+  @@index([vercelId])
+  @@map("deployments")
+}
+
+model Feedback {
+  id        String   @id @default(cuid())
+  userId    String?
+  type      String
+  message   String
+  rating    Int?
+  createdAt DateTime @default(now())
+
+  user User? @relation(fields: [userId], references: [id])
+
+  @@map("feedback")
+}
+
+model RateLimit {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  count     Int      @default(1)
+  resetTime DateTime
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([key])
+  @@index([resetTime])
+  @@map("rate_limits")
+}
+
+model Cache {
+  id        String   @id @default(cuid())
+  key       String   @unique
+  value     String     // Cached data (JSON string)
+  ttl       DateTime // Time to live
+  tags      String? // JSON array of cache tags for invalidation
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@index([key])
+  @@index([ttl])
+  @@index([tags])
+  @@map("cache")
+}
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  userId    String
+  action    String   // SIGN_IN, SIGN_OUT, UPDATE_PROFILE, etc.
+  metadata  String?    // Additional data about the action (JSON string)
+  ipAddress String?
+  userAgent String?
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([action])
+  @@index([createdAt])
+  @@map("audit_logs")
+}
+
+model Refund {
+  id             String   @id @default(cuid())
+  stripeRefundId String   @unique
+  amount         Int
+  reason         String?
+  status         String?
+  createdAt      DateTime @default(now())
+
+  @@map("refunds")
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+  @@map("verification_tokens")
+}
+
+model ApiKey {
+  id          String       @id @default(cuid())
+  userId      String
+  name        String       // User-friendly name for the key
+  key         String       @unique // The actual API key (hashed)
+  keyPreview  String       // First few characters for display
+  status      String @default("ACTIVE")
+  permissions String?        // Permissions/scopes for this key (JSON string)
+  lastUsedAt  DateTime?
+  expiresAt   DateTime?
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+  @@index([key])
+  @@index([status])
+  @@map("api_keys")
+}
+
+model Integration {
+  id           String              @id @default(cuid())
+  provider     String
+  name         String              // User-friendly name
+  description  String?
+  
+  // Configuration
+  config       String?               // Provider-specific configuration (JSON string)
+  credentials  String?               // Encrypted credentials (JSON string)
+  
+  // Status
+  enabled      Boolean             @default(true)
+  status       String              @default("disconnected") // connected, disconnected, error
+  lastChecked  DateTime?
+  lastError    String?
+  
+  // Usage tracking
+  requestCount Int                 @default(0)
+  errorCount   Int                 @default(0)
+  
+  createdAt    DateTime            @default(now())
+  updatedAt    DateTime            @updatedAt
+
+  @@unique([provider])
+  @@index([provider])
+  @@index([status])
+  @@map("integrations")
+}
+
+model WebhookEvent {
+  id          String   @id @default(cuid())
+  provider    String   // stripe, github, vercel, etc.
+  eventType   String   // event.type from webhook
+  eventId     String?  // External event ID
+  payload     String     // Full webhook payload (JSON string)
+  processed   Boolean  @default(false)
+  processedAt DateTime?
+  error       String?
+  retryCount  Int      @default(0)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([provider])
+  @@index([eventType])
+  @@index([processed])
+  @@index([createdAt])
+  @@map("webhook_events")
+}
+
+model SystemMetric {
+  id        String   @id @default(cuid())
+  name      String   // metric name (e.g., "api_requests", "active_users")
+  value     Float    // metric value
+  tags      String?    // additional tags/dimensions (JSON string)
+  timestamp DateTime @default(now())
+
+  @@index([name])
+  @@index([timestamp])
+  @@map("system_metrics")
+}
+
+model ErrorLog {
+  id         String   @id @default(cuid())
+  level      String   // error, warn, info, debug
+  message    String
+  stack      String?
+  context    String?    // Additional context data (JSON string)
+  userId     String?
+  sessionId  String?
+  requestId  String?
+  userAgent  String?
+  ipAddress  String?
+  createdAt  DateTime @default(now())
+
+  @@index([level])
+  @@index([userId])
+  @@index([createdAt])
+  @@map("error_logs")
+}
+
+model FeatureFlag {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  enabled     Boolean  @default(false)
+  config      String?    // Feature-specific configuration (JSON string)
+  rollout     Float    @default(0) // Percentage rollout (0-100)
+  conditions  String?    // Conditions for enabling the feature (JSON string)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  @@index([name])
+  @@index([enabled])
+  @@map("feature_flags")
+}
